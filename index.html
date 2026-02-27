@@ -1,0 +1,963 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Gaze Narrator — 3D Architecture Mock</title>
+  <style>
+    :root{
+      --bg0:#07080b;
+      --bg1:#0b1020;
+      --ink:#e9eefc;
+      --muted:#9fb0d1;
+      --glass: rgba(255,255,255,.06);
+      --glass2: rgba(255,255,255,.10);
+      --stroke: rgba(180,200,255,.18);
+      --accent: #7aa7ff;
+      --good:#39d98a;
+      --warn:#ffbf5e;
+      --bad:#ff5e7a;
+      --shadow: rgba(0,0,0,.55);
+      --floor: rgba(120,140,220,.06);
+      --grid: rgba(140,170,255,.12);
+      --ray: rgba(122,167,255,.9);
+      --ray2: rgba(57,217,138,.85);
+      --rayOff: rgba(160,160,160,.18);
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      --sans: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji","Segoe UI Emoji";
+    }
+
+    html,body{height:100%}
+    body{
+      margin:0;
+      color:var(--ink);
+      font-family:var(--sans);
+      background:
+        radial-gradient(1200px 700px at 20% 15%, rgba(122,167,255,.18), transparent 60%),
+        radial-gradient(900px 600px at 80% 25%, rgba(57,217,138,.10), transparent 55%),
+        radial-gradient(900px 700px at 60% 85%, rgba(255,94,122,.07), transparent 60%),
+        linear-gradient(160deg, var(--bg0), var(--bg1));
+      overflow:hidden;
+    }
+
+    /* Top HUD */
+    .hud{
+      position:fixed; inset:16px 16px auto 16px;
+      display:flex; gap:12px; align-items:stretch; flex-wrap:wrap;
+      z-index:50;
+    }
+    .card{
+      background: linear-gradient(180deg, var(--glass2), var(--glass));
+      border:1px solid var(--stroke);
+      box-shadow: 0 18px 60px var(--shadow);
+      border-radius:14px;
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+    }
+    .brand{
+      padding:12px 14px;
+      display:flex; flex-direction:column; gap:4px;
+      min-width:260px;
+    }
+    .brand .title{
+      display:flex; align-items:center; gap:10px;
+      font-weight:700; letter-spacing:.2px;
+    }
+    .pill{
+      font-family:var(--mono);
+      font-size:12px;
+      padding:3px 8px;
+      border-radius:999px;
+      border:1px solid var(--stroke);
+      background: rgba(0,0,0,.12);
+      color:var(--muted);
+    }
+    .sub{
+      color:var(--muted);
+      font-size:13px;
+      line-height:1.25;
+    }
+
+    .controls{
+      padding:12px 14px;
+      display:flex; gap:10px; align-items:center; flex-wrap:wrap;
+      min-width:360px;
+    }
+    .btn{
+      cursor:pointer;
+      border:1px solid var(--stroke);
+      background: rgba(0,0,0,.14);
+      color:var(--ink);
+      padding:9px 10px;
+      border-radius:12px;
+      display:flex; gap:8px; align-items:center;
+      transition: transform .08s ease, background .2s ease, border-color .2s ease;
+      user-select:none;
+      font-size:13px;
+    }
+    .btn:hover{ background: rgba(0,0,0,.22); border-color: rgba(180,200,255,.26); }
+    .btn:active{ transform: translateY(1px) scale(.99); }
+    .btn .k{ font-family:var(--mono); font-size:12px; color:var(--muted); border:1px solid var(--stroke); padding:2px 6px; border-radius:8px; }
+    .btn.primary{
+      background: rgba(122,167,255,.18);
+      border-color: rgba(122,167,255,.35);
+    }
+    .btn.good{
+      background: rgba(57,217,138,.14);
+      border-color: rgba(57,217,138,.30);
+    }
+    .btn.warn{
+      background: rgba(255,191,94,.14);
+      border-color: rgba(255,191,94,.30);
+    }
+
+    .status{
+      padding:12px 14px;
+      display:flex; gap:10px; align-items:flex-start; flex-wrap:wrap;
+      min-width:380px;
+    }
+    .dot{
+      width:10px; height:10px; border-radius:50%;
+      background: var(--rayOff);
+      margin-top:4px;
+      box-shadow: 0 0 0 4px rgba(255,255,255,.03);
+      border:1px solid rgba(255,255,255,.12);
+    }
+    .dot.on{ background: var(--accent); box-shadow: 0 0 18px rgba(122,167,255,.55), 0 0 0 4px rgba(122,167,255,.12); }
+    .dot.listening{ background: var(--good); box-shadow: 0 0 18px rgba(57,217,138,.55), 0 0 0 4px rgba(57,217,138,.12); }
+    .status .row{ display:flex; gap:10px; align-items:flex-start; }
+    .status .label{ font-weight:600; }
+    .status .mini{ color:var(--muted); font-size:12px; line-height:1.2; }
+
+    /* 3D Stage */
+    .stageWrap{
+      position:fixed; inset:0;
+      display:grid;
+      place-items:center;
+      z-index:1;
+    }
+
+    .stage{
+      width:min(1100px, 92vw);
+      height:min(720px, 78vh);
+      position:relative;
+      perspective: 1200px;
+      perspective-origin: 50% 42%;
+      user-select:none;
+      touch-action:none;
+    }
+
+    .scene{
+      width:100%; height:100%;
+      position:absolute; left:0; top:0;
+      transform-style:preserve-3d;
+      transform: translateZ(-40px) rotateX(18deg) rotateY(-24deg);
+      will-change: transform;
+    }
+
+    /* Room */
+    .floor{
+      position:absolute; left:50%; top:58%;
+      width:1200px; height:900px;
+      transform-style:preserve-3d;
+      transform: translate(-50%,-50%) rotateX(90deg) translateZ(-180px);
+      background:
+        linear-gradient(180deg, rgba(0,0,0,.12), transparent 70%),
+        repeating-linear-gradient(0deg, transparent 0 28px, var(--grid) 28px 29px),
+        repeating-linear-gradient(90deg, transparent 0 28px, var(--grid) 28px 29px);
+      border:1px solid rgba(180,200,255,.10);
+      box-shadow: 0 70px 120px rgba(0,0,0,.55);
+      border-radius:16px;
+      opacity:.9;
+    }
+    .backWall{
+      position:absolute; left:50%; top:45%;
+      width:1200px; height:700px;
+      transform: translate(-50%,-50%) translateZ(-320px);
+      border-radius:16px;
+      background:
+        radial-gradient(900px 520px at 30% 30%, rgba(122,167,255,.12), transparent 60%),
+        radial-gradient(700px 520px at 75% 35%, rgba(57,217,138,.08), transparent 60%),
+        linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,.02));
+      border:1px solid rgba(180,200,255,.10);
+      filter: saturate(1.05);
+    }
+
+    /* Nodes */
+    .node{
+      position:absolute;
+      transform-style:preserve-3d;
+      width:210px; height:120px;
+      border-radius:16px;
+      cursor:pointer;
+      transition: transform .25s ease, box-shadow .25s ease, border-color .25s ease;
+      border:1px solid rgba(180,200,255,.18);
+      background: linear-gradient(180deg, rgba(255,255,255,.08), rgba(255,255,255,.04));
+      box-shadow: 0 25px 70px rgba(0,0,0,.55);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      overflow:hidden;
+    }
+    .node:hover{
+      border-color: rgba(122,167,255,.40);
+      box-shadow: 0 32px 92px rgba(0,0,0,.60);
+    }
+    .node.active{
+      border-color: rgba(57,217,138,.46);
+      box-shadow: 0 35px 110px rgba(0,0,0,.64), 0 0 0 2px rgba(57,217,138,.12) inset;
+    }
+    .node .head{
+      display:flex; justify-content:space-between; align-items:center;
+      padding:10px 12px 6px 12px;
+      font-weight:700;
+      letter-spacing:.2px;
+      font-size:14px;
+    }
+    .node .tag{
+      font-family:var(--mono);
+      font-size:11px;
+      color:var(--muted);
+      border:1px solid rgba(180,200,255,.16);
+      padding:2px 6px;
+      border-radius:999px;
+      background: rgba(0,0,0,.12);
+    }
+    .node .body{
+      padding:0 12px 12px 12px;
+      color:var(--muted);
+      font-size:12.5px;
+      line-height:1.25;
+    }
+    .node .glow{
+      position:absolute; inset:-40% -40% auto -40%;
+      height:140%;
+      background: radial-gradient(circle at 30% 40%, rgba(122,167,255,.20), transparent 55%),
+                  radial-gradient(circle at 75% 35%, rgba(57,217,138,.12), transparent 55%);
+      transform: translateZ(1px);
+      pointer-events:none;
+      opacity:.9;
+    }
+
+    /* Positions */
+    #eyeCam { left:110px; top:170px; transform: translateZ(80px); }
+    #focusRay{ left:420px; top:92px; width:260px; height:120px; transform: translateZ(120px); }
+    #modes { left:760px; top:160px; transform: translateZ(70px); }
+    #pageLens{ left:210px; top:420px; width:250px; height:140px; transform: translateZ(40px); }
+    #opinion{ left:520px; top:380px; width:270px; height:170px; transform: translateZ(90px); }
+    #voice{ left:840px; top:430px; width:220px; height:140px; transform: translateZ(50px); }
+
+    /* Beams */
+    .beam{
+      position:absolute;
+      height:4px;
+      border-radius:999px;
+      transform-style:preserve-3d;
+      background: linear-gradient(90deg, transparent, var(--rayOff), transparent);
+      opacity:.9;
+      filter: blur(.1px);
+    }
+    .beam.on{
+      background: linear-gradient(90deg, transparent, var(--ray), transparent);
+      box-shadow: 0 0 20px rgba(122,167,255,.35);
+    }
+    .beam.listening{
+      background: linear-gradient(90deg, transparent, var(--ray2), transparent);
+      box-shadow: 0 0 22px rgba(57,217,138,.35);
+    }
+
+    #b1{ left:320px; top:220px; width:240px; transform: translateZ(70px) rotateY(12deg); }
+    #b2{ left:640px; top:220px; width:220px; transform: translateZ(85px) rotateY(-10deg); }
+    #b3{ left:330px; top:505px; width:210px; transform: translateZ(45px) rotateY(16deg); }
+    #b4{ left:520px; top:480px; width:270px; transform: translateZ(70px) rotateY(-6deg); }
+    #b5{ left:770px; top:500px; width:190px; transform: translateZ(45px) rotateY(-10deg); }
+
+    /* Gaze cursor */
+    .gaze{
+      position:absolute;
+      width:18px; height:18px;
+      border-radius:50%;
+      border:1px solid rgba(122,167,255,.55);
+      box-shadow: 0 0 0 6px rgba(122,167,255,.08), 0 0 18px rgba(122,167,255,.32);
+      pointer-events:none;
+      transform: translate(-50%,-50%);
+      opacity:.0;
+      transition: opacity .2s ease;
+      z-index:20;
+    }
+    .gaze.on{ opacity:1; }
+    .gaze::after{
+      content:"";
+      position:absolute; inset:4px;
+      border-radius:50%;
+      background: rgba(122,167,255,.22);
+    }
+
+    /* Side Panel */
+    .panel{
+      position:fixed;
+      right:16px;
+      top:96px;
+      bottom:16px;
+      width:min(360px, 92vw); /* ✅ narrower */
+      z-index:60;
+      display:flex;
+      flex-direction:column;
+      gap:12px;
+      transition: transform .25s ease; /* ✅ slide animation */
+      will-change: transform;
+      transform: translateX(0);
+    }
+    .panel[data-collapsed="true"]{
+      transform: translateX(calc(100% - 52px)); /* ✅ slide off leaving a peek */
+    }
+
+    /* Dock handle visible even when panel is hidden */
+    .panelDock{
+      position:fixed;
+      right:10px;
+      top:50%;
+      transform: translateY(-50%);
+      z-index:80;
+      pointer-events:none;
+    }
+    .panelToggle{
+      pointer-events:auto;
+      cursor:pointer;
+      border:1px solid rgba(180,200,255,.18);
+      background: rgba(0,0,0,.22);
+      color: rgba(233,238,252,.92);
+      border-radius:14px;
+      padding:10px 10px;
+      display:flex;
+      gap:10px;
+      align-items:center;
+      box-shadow: 0 18px 60px rgba(0,0,0,.55);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      user-select:none;
+    }
+    .panelToggle:active{ transform: translateY(1px); }
+    .panelToggle .chev{
+      font-family: var(--mono);
+      font-size:18px;
+      line-height:1;
+      opacity:.9;
+    }
+    .panelToggle .txt{
+      font-size:12px;
+      color: rgba(159,176,209,.95);
+    }
+
+    .panel .section{
+      padding:14px;
+    }
+    .panel h3{
+      margin:0 0 8px 0;
+      font-size:14px;
+      letter-spacing:.2px;
+    }
+    .panel .hint{
+      color:var(--muted);
+      font-size:12.5px;
+      line-height:1.35;
+      margin-bottom:10px;
+    }
+    .field{
+      display:flex;
+      gap:8px;
+      align-items:center;
+      margin:8px 0;
+      flex-wrap:wrap;
+    }
+    label{
+      font-size:12px;
+      color:var(--muted);
+      min-width:88px;
+    }
+    select, input[type="text"]{
+      flex:1;
+      min-width:180px;
+      background: rgba(0,0,0,.18);
+      border:1px solid rgba(180,200,255,.18);
+      color:var(--ink);
+      border-radius:10px;
+      padding:10px 10px;
+      outline:none;
+      font-size:13px;
+    }
+    select:focus, input[type="text"]:focus{
+      border-color: rgba(122,167,255,.5);
+      box-shadow: 0 0 0 3px rgba(122,167,255,.12);
+    }
+    .textarea{
+      width:100%;
+      min-height:88px;
+      background: rgba(0,0,0,.18);
+      border:1px solid rgba(180,200,255,.18);
+      color:var(--ink);
+      border-radius:12px;
+      padding:10px;
+      font-size:13px;
+      line-height:1.35;
+      font-family:var(--sans);
+      outline:none;
+      resize: vertical;
+    }
+    .output{
+      font-family: var(--sans);
+      font-size:13px;
+      line-height:1.4;
+      color: rgba(233,238,252,.95);
+      background: rgba(0,0,0,.16);
+      border: 1px solid rgba(180,200,255,.14);
+      border-radius: 12px;
+      padding: 12px;
+      white-space: pre-wrap;
+    }
+    .kbdRow{
+      display:flex; gap:8px; flex-wrap:wrap;
+      margin-top:10px;
+    }
+    .kbd{
+      font-family:var(--mono);
+      font-size:12px;
+      color:var(--muted);
+      border:1px solid rgba(180,200,255,.18);
+      padding:6px 8px;
+      border-radius:10px;
+      background: rgba(0,0,0,.14);
+    }
+
+    /* Bottom helper */
+    .footer{
+      position:fixed;
+      left:16px;
+      bottom:16px;
+      z-index:50;
+      padding:10px 12px;
+      color:var(--muted);
+      font-size:12px;
+      border-radius:12px;
+      border:1px solid rgba(180,200,255,.14);
+      background: rgba(0,0,0,.14);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+    }
+    .footer strong{ color:rgba(233,238,252,.92); }
+
+    /* Small screens */
+    @media (max-width: 980px){
+      .panel{ display:none; }
+    }
+  </style>
+</head>
+
+<body>
+  <div class="hud">
+    <div class="card brand">
+      <div class="title">
+        <span style="display:inline-flex;align-items:center;gap:10px;">
+          <span style="width:10px;height:10px;border-radius:50%;background:rgba(122,167,255,.85);box-shadow:0 0 16px rgba(122,167,255,.55)"></span>
+          Gaze Narrator
+        </span>
+        <span class="pill" id="modePill">MODE: Info</span>
+        <span class="pill" id="personaPill">VOICE: Neutral</span>
+      </div>
+      <div class="sub">
+        3D architecture mock of: eye focus → select region → narration + opinion in real time.
+      </div>
+    </div>
+
+    <div class="card controls">
+      <div class="btn primary" id="toggleBtn" title="Toggle gaze on/off (S)">
+        Toggle Gaze <span class="k">S</span>
+      </div>
+      <div class="btn good" id="listenBtn" title="Ask for an opinion about what you’re looking at (Space)">
+        Ask Opinion <span class="k">Space</span>
+      </div>
+      <div class="btn warn" id="resetViewBtn" title="Reset 3D view (R)">
+        Reset View <span class="k">R</span>
+      </div>
+      <div class="btn" id="helpBtn" title="Show quick help (H)">
+        Help <span class="k">H</span>
+      </div>
+    </div>
+
+    <div class="card status">
+      <div class="row">
+        <div class="dot" id="gazeDot"></div>
+        <div>
+          <div class="label" id="gazeLabel">Gaze: OFF</div>
+          <div class="mini" id="gazeMini">Press S to enable tracking overlay.</div>
+        </div>
+      </div>
+      <div class="row">
+        <div class="dot" id="opDot"></div>
+        <div>
+          <div class="label" id="opLabel">Opinion Engine: Idle</div>
+          <div class="mini" id="opMini">Press Space to narrate + critique focused text.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="stageWrap">
+    <div class="stage" id="stage">
+      <div class="scene" id="scene">
+        <div class="backWall"></div>
+        <div class="floor"></div>
+
+        <div class="beam" id="b1"></div>
+        <div class="beam" id="b2"></div>
+        <div class="beam" id="b3"></div>
+        <div class="beam" id="b4"></div>
+        <div class="beam" id="b5"></div>
+
+        <div class="node" id="eyeCam" data-node="eyeCam" aria-label="Eye Camera Node">
+          <div class="glow"></div>
+          <div class="head">Eye Camera <span class="tag">focus capture</span></div>
+          <div class="body">
+            Tracks eye focus point in real time.<br/>
+            Snap / keypress toggles capture.
+          </div>
+        </div>
+
+        <div class="node" id="focusRay" data-node="focusRay" aria-label="Focus Ray Node">
+          <div class="glow"></div>
+          <div class="head">Focus Ray <span class="tag">selection</span></div>
+          <div class="body">
+            Converts gaze → a selected region.<br/>
+            The “what you mean” layer.
+          </div>
+        </div>
+
+        <div class="node" id="modes" data-node="modes" aria-label="Modes Node">
+          <div class="glow"></div>
+          <div class="head">Mode Switchboard <span class="tag">style</span></div>
+          <div class="body">
+            Info / Cinematic / Theatrical.<br/>
+            Persona overlays voice + tone.
+          </div>
+        </div>
+
+        <div class="node" id="pageLens" data-node="pageLens" aria-label="Page Lens Node">
+          <div class="glow"></div>
+          <div class="head">Page Lens <span class="tag">viewport</span></div>
+          <div class="body">
+            “Read only what I’m looking at.”<br/>
+            Stays aligned to your attention.
+          </div>
+        </div>
+
+        <div class="node" id="opinion" data-node="opinion" aria-label="Opinion Engine Node">
+          <div class="glow"></div>
+          <div class="head">Opinion Engine <span class="tag">analysis</span></div>
+          <div class="body">
+            Narrates the selected text + adds critique.<br/>
+            Practical, funny, or serious.
+          </div>
+        </div>
+
+        <div class="node" id="voice" data-node="voice" aria-label="Voice Output Node">
+          <div class="glow"></div>
+          <div class="head">Voice Output <span class="tag">speak</span></div>
+          <div class="body">
+            Speaks the narration out loud.<br/>
+            Can be muted or redirected.
+          </div>
+        </div>
+      </div>
+
+      <div class="gaze" id="gazeCursor"></div>
+    </div>
+  </div>
+
+  <!-- ✅ Sliding Panel Dock/Handle -->
+  <div id="panelDock" class="panelDock">
+    <button id="panelToggle" class="panelToggle" aria-label="Toggle side panel">
+      <span class="chev" id="panelChev">›</span>
+      <span class="txt">Panel</span>
+    </button>
+  </div>
+
+  <!-- ✅ Sliding Side Panel (starts collapsed) -->
+  <div class="panel card" id="panel" data-collapsed="true">
+    <div class="section card">
+      <h3>Focused text (demo target)</h3>
+      <div class="hint">
+        This mock assumes you’re looking at a headline or paragraph. Edit the text below, then hit <span class="pill">Space</span> for narration + opinion.
+      </div>
+      <textarea class="textarea" id="focusedText">Turn your hidden gems into eBay profits in seconds.</textarea>
+      <div class="kbdRow">
+        <div class="kbd">Drag scene: mouse / touch</div>
+        <div class="kbd">Zoom: wheel / trackpad</div>
+        <div class="kbd">Toggle gaze: S</div>
+        <div class="kbd">Ask opinion: Space</div>
+        <div class="kbd">Toggle panel: P</div>
+      </div>
+    </div>
+
+    <div class="section card">
+      <h3>Mode + persona</h3>
+      <div class="field">
+        <label for="modeSel">Mode</label>
+        <select id="modeSel">
+          <option value="info">Info</option>
+          <option value="cinematic">Cinematic</option>
+          <option value="theatrical">Theatrical</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="personaSel">Persona</label>
+        <select id="personaSel">
+          <option value="neutral">Neutral</option>
+          <option value="business">Business</option>
+          <option value="funny">Funny</option>
+          <option value="serious">Serious</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="hotkey">Hotkey</label>
+        <input id="hotkey" type="text" value="S toggles gaze • Space asks opinion • P toggles panel" readonly />
+      </div>
+    </div>
+
+    <div class="section card">
+      <h3>Voice output (mock)</h3>
+      <div class="hint">Result appears here (text-only). In a real build this would be TTS audio.</div>
+      <div class="output" id="outputBox">Idle.</div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <strong>Tip:</strong> Click a node to “spotlight” it. Press <strong>H</strong> to show/hide help text in the output. Press <strong>P</strong> to slide panel.
+  </div>
+
+  <script>
+    // -----------------------------
+    // State
+    // -----------------------------
+    const state = {
+      gazeOn: false,
+      listening: false,
+      mode: "info",
+      persona: "neutral",
+      help: false,
+      rotX: 18,
+      rotY: -24,
+      zoom: -40,
+      dragging: false,
+      lastX: 0,
+      lastY: 0
+    };
+
+    // -----------------------------
+    // Elements
+    // -----------------------------
+    const scene = document.getElementById("scene");
+    const stage = document.getElementById("stage");
+    const gazeCursor = document.getElementById("gazeCursor");
+
+    const gazeDot = document.getElementById("gazeDot");
+    const gazeLabel = document.getElementById("gazeLabel");
+    const gazeMini = document.getElementById("gazeMini");
+
+    const opDot = document.getElementById("opDot");
+    const opLabel = document.getElementById("opLabel");
+    const opMini = document.getElementById("opMini");
+
+    const toggleBtn = document.getElementById("toggleBtn");
+    const listenBtn = document.getElementById("listenBtn");
+    const resetViewBtn = document.getElementById("resetViewBtn");
+    const helpBtn = document.getElementById("helpBtn");
+
+    const modeSel = document.getElementById("modeSel");
+    const personaSel = document.getElementById("personaSel");
+    const modePill = document.getElementById("modePill");
+    const personaPill = document.getElementById("personaPill");
+
+    const focusedText = document.getElementById("focusedText");
+    const outputBox = document.getElementById("outputBox");
+
+    const panel = document.getElementById("panel");
+    const panelToggle = document.getElementById("panelToggle");
+    const panelChev = document.getElementById("panelChev");
+
+    const beams = [
+      document.getElementById("b1"),
+      document.getElementById("b2"),
+      document.getElementById("b3"),
+      document.getElementById("b4"),
+      document.getElementById("b5")
+    ];
+
+    const nodes = Array.from(document.querySelectorAll(".node"));
+
+    // -----------------------------
+    // Helpers
+    // -----------------------------
+    function clamp(n, a, b){ return Math.max(a, Math.min(b, n)); }
+
+    function applySceneTransform(){
+      scene.style.transform =
+        `translateZ(${state.zoom}px) rotateX(${state.rotX}deg) rotateY(${state.rotY}deg)`;
+    }
+
+    function setGaze(on){
+      state.gazeOn = on;
+      gazeCursor.classList.toggle("on", on);
+      gazeDot.classList.toggle("on", on);
+      gazeLabel.textContent = `Gaze: ${on ? "ON" : "OFF"}`;
+      gazeMini.textContent = on
+        ? "Move your pointer: it represents your eye focus point."
+        : "Press S to enable tracking overlay.";
+      beams.forEach(b => b.classList.toggle("on", on));
+    }
+
+    function setListening(on){
+      state.listening = on;
+      opDot.classList.toggle("listening", on);
+      opLabel.textContent = on ? "Opinion Engine: Speaking" : "Opinion Engine: Idle";
+      opMini.textContent = on
+        ? "Narrating the focused region with your mode + persona."
+        : "Press Space to narrate + critique focused text.";
+      if (on) beams.forEach(b => b.classList.add("listening"));
+      else beams.forEach(b => b.classList.remove("listening"));
+    }
+
+    function setMode(mode){
+      state.mode = mode;
+      const label = mode[0].toUpperCase() + mode.slice(1);
+      modePill.textContent = `MODE: ${label}`;
+      modeSel.value = mode;
+      if (state.help) writeOutput(helpText(), true);
+    }
+
+    function setPersona(persona){
+      state.persona = persona;
+      const label = persona[0].toUpperCase() + persona.slice(1);
+      personaPill.textContent = `VOICE: ${label}`;
+      personaSel.value = persona;
+      if (state.help) writeOutput(helpText(), true);
+    }
+
+    function spotlight(nodeEl){
+      nodes.forEach(n => n.classList.remove("active"));
+      nodeEl.classList.add("active");
+      const name = nodeEl.querySelector(".head").childNodes[0].textContent.trim();
+      writeOutput(`Spotlight: ${name}\n\nThis block represents a layer in the system.\nClick other nodes to see the architecture as a flow.`, false);
+    }
+
+    function writeOutput(text){
+      outputBox.textContent = text;
+    }
+
+    function helpText(){
+      return [
+        "Quick Help",
+        "",
+        "Architecture flow:",
+        "Eye Camera → Focus Ray → Mode Switchboard → Page Lens → Opinion Engine → Voice Output",
+        "",
+        "Controls:",
+        "• Drag scene: mouse/touch",
+        "• Zoom: wheel/trackpad",
+        "• S: toggle gaze overlay",
+        "• Space: ask for narration + opinion of the focused text",
+        "• P: toggle panel slide",
+        "• R: reset view",
+        "• Click nodes: spotlight a block",
+        "",
+        `Current: MODE=${state.mode.toUpperCase()} • VOICE=${state.persona.toUpperCase()}`
+      ].join("\n");
+    }
+
+    function setPanelCollapsed(collapsed){
+      panel.dataset.collapsed = collapsed ? "true" : "false";
+      // Chevron points toward the direction the panel will move next:
+      panelChev.textContent = collapsed ? "‹" : "›";
+    }
+
+    function generateNarration(input){
+      const t = (input || "").trim();
+      if (!t) return "I don’t have any focused text yet.";
+
+      const modeOpen = {
+        info: "Reading the selected text plainly and clearly:",
+        cinematic: "In a cinematic voice, as if this line is the opening shot:",
+        theatrical: "In a theatrical voice, like a stage narrator addressing the room:"
+      }[state.mode];
+
+      const opinion = (() => {
+        if (state.persona === "business") {
+          return [
+            "Business take:",
+            "• Clear benefit statement, but it’s vague on proof.",
+            "• Stronger if you add a concrete outcome (time, % increase, example).",
+            "• Consider tightening the claim or backing it with a quick demo."
+          ].join("\n");
+        }
+        if (state.persona === "funny") {
+          return [
+            "Funny take:",
+            "• ‘Hidden gems’ sounds like you’re selling pirate treasure.",
+            "• It’s catchy though — just don’t promise ‘seconds’ unless it’s real.",
+            "• Add one specific example and it stops sounding like magic dust."
+          ].join("\n");
+        }
+        if (state.persona === "serious") {
+          return [
+            "Serious take:",
+            "• The promise is strong; the credibility is the weak spot.",
+            "• Add one measurable constraint or a ‘how it works’ hint.",
+            "• If this is a headline, pair it with proof immediately below."
+          ].join("\n");
+        }
+        return [
+          "Neutral take:",
+          "• Good energy and outcome focus.",
+          "• Improve trust by adding a specific proof cue (example, number, or process)."
+        ].join("\n");
+      })();
+
+      return `${modeOpen}\n“${t}”\n\n${opinion}`;
+    }
+
+    // -----------------------------
+    // Pointer-as-gaze overlay
+    // -----------------------------
+    stage.addEventListener("pointermove", (e) => {
+      if (!state.gazeOn) return;
+      const rect = stage.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      gazeCursor.style.left = `${x}px`;
+      gazeCursor.style.top = `${y}px`;
+    });
+
+    // -----------------------------
+    // 3D Orbit controls
+    // -----------------------------
+    stage.addEventListener("pointerdown", (e) => {
+      state.dragging = true;
+      state.lastX = e.clientX;
+      state.lastY = e.clientY;
+      stage.setPointerCapture(e.pointerId);
+    });
+
+    stage.addEventListener("pointerup", (e) => {
+      state.dragging = false;
+      try { stage.releasePointerCapture(e.pointerId); } catch {}
+    });
+
+    stage.addEventListener("pointercancel", () => state.dragging = false);
+
+    stage.addEventListener("pointermove", (e) => {
+      if (!state.dragging) return;
+      const dx = e.clientX - state.lastX;
+      const dy = e.clientY - state.lastY;
+      state.lastX = e.clientX;
+      state.lastY = e.clientY;
+
+      state.rotY += dx * 0.15;
+      state.rotX -= dy * 0.12;
+      state.rotX = clamp(state.rotX, -10, 55);
+      applySceneTransform();
+    });
+
+    stage.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      state.zoom += e.deltaY * 0.12;
+      state.zoom = clamp(state.zoom, -220, 40);
+      applySceneTransform();
+    }, { passive:false });
+
+    // -----------------------------
+    // UI Actions
+    // -----------------------------
+    toggleBtn.addEventListener("click", () => setGaze(!state.gazeOn));
+    listenBtn.addEventListener("click", () => runOpinion());
+    resetViewBtn.addEventListener("click", () => resetView());
+    helpBtn.addEventListener("click", () => toggleHelp());
+
+    // Panel handle click
+    panelToggle.addEventListener("click", () => {
+      const collapsed = panel.dataset.collapsed === "true";
+      setPanelCollapsed(!collapsed);
+    });
+
+    function resetView(){
+      state.rotX = 18;
+      state.rotY = -24;
+      state.zoom = -40;
+      applySceneTransform();
+      writeOutput("View reset.\n\nTip: Toggle gaze (S), then press Space to narrate + critique the focused text.");
+    }
+
+    function toggleHelp(){
+      state.help = !state.help;
+      writeOutput(state.help ? helpText() : "Help hidden.\n\nPress H to toggle it again.");
+    }
+
+    modeSel.addEventListener("change", (e) => setMode(e.target.value));
+    personaSel.addEventListener("change", (e) => setPersona(e.target.value));
+
+    nodes.forEach(n => n.addEventListener("click", (e) => {
+      e.stopPropagation();
+      spotlight(n);
+    }));
+
+    document.body.addEventListener("click", (e) => {
+      if (e.target.closest(".node")) return;
+      nodes.forEach(n => n.classList.remove("active"));
+    });
+
+    // Keyboard shortcuts
+    window.addEventListener("keydown", (e) => {
+      if (e.code === "KeyS"){
+        e.preventDefault();
+        setGaze(!state.gazeOn);
+      }
+      if (e.code === "Space"){
+        e.preventDefault();
+        runOpinion();
+      }
+      if (e.code === "KeyR"){
+        e.preventDefault();
+        resetView();
+      }
+      if (e.code === "KeyH"){
+        e.preventDefault();
+        toggleHelp();
+      }
+      if (e.code === "KeyP"){
+        e.preventDefault();
+        const collapsed = panel.dataset.collapsed === "true";
+        setPanelCollapsed(!collapsed);
+      }
+    });
+
+    // Opinion engine run (mock)
+    function runOpinion(){
+      if (!state.gazeOn) setGaze(true);
+      setListening(true);
+
+      const result = generateNarration(focusedText.value);
+      writeOutput(result);
+
+      setTimeout(() => setListening(false), 900);
+    }
+
+    // -----------------------------
+    // Init
+    // -----------------------------
+    applySceneTransform();
+    setMode("info");
+    setPersona("neutral");
+    setGaze(false);
+    setListening(false);
+    setPanelCollapsed(true); // ✅ start collapsed for full-screen view
+    writeOutput("Click nodes to explore the architecture.\n\nToggle gaze (S) → move your pointer (as your eyes) → press Space to narrate + critique the focused text.\n\nPress P to slide the panel in/out.");
+  </script>
+</body>
+</html>
